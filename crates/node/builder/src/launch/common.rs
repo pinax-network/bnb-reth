@@ -447,7 +447,25 @@ impl<R, ChainSpec: EthChainSpec> LaunchContextWith<Attached<WithConfigs<ChainSpe
     where
         ChainSpec: reth_chainspec::EthereumHardforks,
     {
-        PrunerBuilder::new(self.prune_config())
+        // Keep the upstream builder defaults unless a node has a valid override.
+        // BSC readers use higher per-run limits to keep StorageHistory from falling behind.
+        let delete_limit = std::env::var("RETH_PRUNE_DELETE_LIMIT")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok());
+        let timeout = std::env::var("RETH_PRUNE_TIMEOUT_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .map(Duration::from_millis);
+        info!(target: "reth::cli", delete_limit, ?timeout, "Live pruner limits");
+
+        let mut builder = PrunerBuilder::new(self.prune_config());
+        if let Some(delete_limit) = delete_limit {
+            builder = builder.delete_limit(delete_limit);
+        }
+        if let Some(timeout) = timeout {
+            builder = builder.timeout(timeout);
+        }
+        builder
     }
 
     /// Loads the JWT secret for the engine API
